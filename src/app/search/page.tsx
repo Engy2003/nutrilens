@@ -5,6 +5,7 @@ import { searchProductsByName } from "@/lib/api";
 import { SearchHeader } from "@/components/home/SearchHeader";
 import { SearchResults } from "@/components/home/SearchResults";
 import { SearchEmptyState } from "@/components/home/SearchEmptyState";
+import { SearchErrorState } from "@/components/home/SearchErrorState";
 import { SearchMarketFilter } from "@/components/home/SearchMarketFilter";
 import { buildMarketFromIso, MARKET_OPTIONS } from "@/lib/product-logic";
 import { BARCODE_PATTERN } from "@/components/home/constants";
@@ -43,11 +44,23 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         ? null
         : buildMarketFromIso(selected);
 
-  const products = query ? await searchProductsByName(query, market?.tag) : [];
+  // A failed search must not be presented as "no results": keep the two apart.
+  let products = null as Awaited<ReturnType<typeof searchProductsByName>> | null;
+  let searchFailed = false;
+
+  if (query) {
+    try {
+      products = await searchProductsByName(query, market?.tag);
+    } catch {
+      searchFailed = true;
+    }
+  }
+
+  const count = products?.length ?? 0;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-      <SearchHeader query={query} count={products.length} />
+      <SearchHeader query={query} count={count} unavailable={searchFailed} />
 
       {query && (
         <SearchMarketFilter
@@ -57,12 +70,14 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         />
       )}
 
-      {!query ? (
+      {searchFailed ? (
+        <SearchErrorState query={query} />
+      ) : !query ? (
         <SearchEmptyState variant="idle" />
-      ) : products.length === 0 ? (
+      ) : products && products.length === 0 ? (
         <SearchEmptyState variant="none" query={query} />
       ) : (
-        <SearchResults key={`${query}-${selected}`} products={products} />
+        <SearchResults key={`${query}-${selected}`} products={products ?? []} />
       )}
     </div>
   );

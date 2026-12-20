@@ -1,10 +1,8 @@
-import { cache } from "react";
+import { Suspense, cache } from "react";
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { ChevronRight } from "lucide-react";
-import { getProductByBarcode } from "@/lib/api";
-import { MOCK_PRODUCTS } from "@/data/mock-products";
 import {
   AUTO_GEO_COOKIE_NAME,
   MARKET_COOKIE_NAME,
@@ -25,24 +23,12 @@ import { ProductHeroCard } from "@/components/product/ProductHeroCard";
 import { NutritionalBreakdown } from "@/components/product/NutritionalBreakdown";
 import { IngredientsAdditives } from "@/components/product/IngredientsAdditives";
 import { HealthierAlternatives } from "@/components/product/HealthierAlternatives";
+import ProductLoading from "./loading";
+import { fetchProductSafely } from "./product-lookup";
 
 interface ProductPageProps {
   params: Promise<{ barcode: string }>;
 }
-
-const fetchProductSafely = cache(
-  async (barcode: string): Promise<EnrichedProduct | null> => {
-    const cleanCode = barcode.trim();
-    try {
-      const product = await getProductByBarcode(cleanCode);
-      if (product && product.product_name?.trim()) {
-        return product as EnrichedProduct;
-      }
-    } catch {}
-
-    return (MOCK_PRODUCTS[cleanCode] as EnrichedProduct | undefined) ?? null;
-  }
-);
 
 function extractIsoFromAcceptLanguage(headerVal: string | null): string | null {
   if (!headerVal) return null;
@@ -65,11 +51,12 @@ export async function generateMetadata({
     return { title: "Invalid Barcode" };
   }
 
-  const product = await fetchProductSafely(barcode);
-  if (!product || !product.product_name?.trim()) {
+  const lookup = await fetchProductSafely(barcode);
+  if (!lookup) {
     return { title: "Product Not Found" };
   }
 
+  const { product } = lookup;
   const cleanName = getCleanProductName(product);
   const resolvedGrade = resolveNutriScoreGrade(product);
   const gradeLabel = isActiveGrade(resolvedGrade)
@@ -89,15 +76,19 @@ export default async function ProductPage({ params }: ProductPageProps) {
     notFound();
   }
 
-  const [product, headersList, cookieStore] = await Promise.all([
+  const [lookup, headersList, cookieStore] = await Promise.all([
     fetchProductSafely(barcode),
     headers(),
     cookies(),
   ]);
 
-  if (!product || !product.product_name?.trim()) {
+  // The lookup settles here, above the Suspense boundary, so this notFound()
+  // runs before the response body starts and can still set a real 404 status.
+  if (!lookup) {
     notFound();
   }
+
+  const { product, isDemo } = lookup;
 
   const manualCookieIso = cookieStore.get(MARKET_COOKIE_NAME)?.value;
   const autoCookieIso = cookieStore.get(AUTO_GEO_COOKIE_NAME)?.value;
@@ -134,6 +125,16 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      {isDemo && (
+        <p
+          role="status"
+          className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+        >
+          <strong className="font-semibold">Demo data.</strong> Open Food Facts
+          did not return this product, so a bundled sample is shown instead. Do
+          not use this page as a nutritional reference.
+        </p>
+      )}
       <div className="rise mb-6 flex flex-wrap items-center justify-between gap-4">
         <nav
           aria-label="Breadcrumb"
@@ -168,25 +169,27 @@ export default async function ProductPage({ params }: ProductPageProps) {
         </div>
       </div>
 
-      <ProductHeroCard product={product} />
+      <Suspense fallback={<ProductLoading />}>
+        <ProductHeroCard product={product} />
 
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <NutritionalBreakdown product={product} />
-        <IngredientsAdditives product={product} />
-      </div>
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <NutritionalBreakdown product={product} />
+          <IngredientsAdditives product={product} />
+        </div>
 
-      {showAlternatives && (
-        <HealthierAlternatives
-          currentProduct={product}
-          alternatives={alternatives}
-          categoryTitle={categoryTitle}
-          marketCode={targetMarket?.code}
-          marketLabel={targetMarket?.label}
-          autoRegionCode={autoRegionMarket?.code}
-          autoRegionLabel={autoRegionMarket?.label}
-          isAutoMarket={!manualCookieIso}
-        />
-      )}
+        {showAlternatives && (
+          <HealthierAlternatives
+            currentProduct={product}
+            alternatives={alternatives}
+            categoryTitle={categoryTitle}
+            marketCode={targetMarket?.code}
+            marketLabel={targetMarket?.label}
+            autoRegionCode={autoRegionMarket?.code}
+            autoRegionLabel={autoRegionMarket?.label}
+            isAutoMarket={!manualCookieIso}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

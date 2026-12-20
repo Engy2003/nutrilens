@@ -3,9 +3,15 @@ import { SearchBar } from "./SearchBar";
 interface SearchHeaderProps {
   query: string;
   count: number;
+  /** True when the search itself failed, so `count` is not a result count. */
+  unavailable?: boolean;
 }
 
-export function SearchHeader({ query, count }: SearchHeaderProps) {
+export function SearchHeader({
+  query,
+  count,
+  unavailable = false,
+}: SearchHeaderProps) {
   return (
     <header className="rise">
       <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
@@ -14,7 +20,13 @@ export function SearchHeader({ query, count }: SearchHeaderProps) {
 
       {query ? (
         <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-          {count} result{count === 1 ? "" : "s"} for{" "}
+          {unavailable ? (
+            <>Search is temporarily unavailable for{" "}</>
+          ) : (
+            <>
+              {count} result{count === 1 ? "" : "s"} for{" "}
+            </>
+          )}
           <span className="font-semibold text-slate-800 dark:text-slate-200">
             &ldquo;{query}&rdquo;
           </span>
